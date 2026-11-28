@@ -105,6 +105,21 @@ const IMG_EXT = /\.(jpe?g|png|webp|gif|bmp)$/i;
 const BAD_DAY_START = new Date(2025, 5, 24, 0, 0, 0).getTime();   // dates on/after this are suspect
 const MIN_DATE = new Date(2005, 0, 1).getTime();
 const STRONG = 6, WEAK = 14;                                        // combined hamming thresholds
+const DATES_FILE = /^terabox-dates.*\.txt$/i;                       // name|size|unix-seconds per line (original phone dates from TeraBox)
+
+// ---------- original dates exported from TeraBox ----------
+const tbDates = new Map(); const tbDayCount = new Map();
+async function loadDates(file) {
+  const txt = await file.text(); let n = 0;
+  for (const line of txt.split(/\r?\n/)) {
+    const [name, size, sec] = line.split("|"); if (!sec) continue;
+    const t = +sec * 1000; if (!(t >= MIN_DATE)) continue;
+    const k = name.toLowerCase() + "|" + size;
+    if (!tbDates.has(k) || t < tbDates.get(k)) tbDates.set(k, t);
+    const day = Math.floor(t / 86400000); tbDayCount.set(day, (tbDayCount.get(day) || 0) + 1); n++;
+  }
+  const el = document.getElementById("srcInfo"); if (el) el.textContent += `✓ تواريخ الموبايل الأصلية من تيرا بوكس: ${n} ملف\n`;
+}
 
 // ---------- state ----------
 let targets = [], sources = [], results = [], filter = "all";
@@ -114,6 +129,7 @@ async function walk(dir, prefix, out) {
   for await (const [name, h] of dir.entries()) {
     if (h.kind === "directory") await walk(h, prefix + name + "/", out);
     else if (IMG_EXT.test(name)) { const f = await h.getFile(); out.push({ file: f, path: prefix + name }); }
+    else if (DATES_FILE.test(name)) await loadDates(await h.getFile());
   }
   return out;
 }
@@ -126,7 +142,8 @@ async function pickFolder(inputEl) {
     } catch (e) { if (e.name === "AbortError") return null; console.warn(e); }
   }
   return new Promise(res => {
-    inputEl.onchange = () => {
+    inputEl.onchange = async () => {
+      for (const f of inputEl.files) if (DATES_FILE.test(f.name)) await loadDates(f);
       const items = [...inputEl.files].filter(f => IMG_EXT.test(f.name)).map(f => ({ file: f, path: f.webkitRelativePath || f.name }));
       res({ name: (items[0]?.path || "").split("/")[0], items });
       inputEl.value = "";
@@ -238,6 +255,13 @@ async function sourceDate(s) {
   if (s.date !== undefined) return s.date;
   let d = await exifDate(s.file);
   if (!d) d = dateFromName(s.file.name);
+  if (!d) {
+    const t = tbDates.get(s.file.name.toLowerCase() + "|" + s.file.size);
+    if (t && t < BAD_DAY_START) {
+      const bulk = (tbDayCount.get(Math.floor(t / 86400000)) || 0) > 150;   // many files on one day = probably a copy/restore day
+      d = { t, how: bulk ? "تاريخ الملف على الموبايل (يوم فيه ملفات كتير، راجعها)" : "تاريخ الملف على الموبايل القديم (من تيرا بوكس)", weak: bulk };
+    }
+  }
   if (!d && s.file.lastModified >= MIN_DATE && s.file.lastModified < BAD_DAY_START) d = { t: s.file.lastModified, how: "تاريخ الملف في الباك أب", weak: true };
   s.date = d || null;
   return s.date;
@@ -407,7 +431,7 @@ $("save").onclick = async () => {
 };
 
 // test hook
-window.__app = { get targets() { return targets }, set targets(v) { targets = v }, get sources() { return sources }, set sources(v) { sources = v }, runMatch, saveAll, get results() { return results }, dateFromName, withExif };
+window.__app = { get targets() { return targets }, set targets(v) { targets = v }, get sources() { return sources }, set sources(v) { sources = v }, runMatch, saveAll, loadDates, get results() { return results }, dateFromName, withExif };
 </script>
 </body>
 </html>

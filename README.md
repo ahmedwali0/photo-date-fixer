@@ -7,7 +7,8 @@ It matches each wrong-dated photo against a backup (TeraBox, old phone, WhatsApp
 ## How the real date is found (in order)
 1. EXIF date inside the backup copy
 2. Date/time in the file name — `IMG-20230512-WA0003`, `Screenshot_20220830-101112`, `20240110_083333`, `FB_IMG_1612345678901` (epoch ms)…
-3. The backup file's modified time (marked "review")
+3. The original on-phone date from a `terabox-dates*.txt` file placed in a backup folder (lines of `name|size|unix-seconds`, exported from TeraBox's file list — downloads lose the original modified time)
+4. The backup file's modified time (marked "review")
 
 When several backup copies match, the earliest reliable date wins. Weak matches are flagged for review with side-by-side thumbnails.
 
