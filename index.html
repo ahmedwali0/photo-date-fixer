@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>مصلّح تواريخ الصور</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mute:#6a7380;--line:#e3e6ea;--acc:#1f6feb;--ok:#1a7f37;--warn:#bf8700;--bad:#cf222e}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.6 "Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--ink)}
+  main{max-width:1100px;margin:0 auto;padding:24px 16px 80px}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:var(--mute);margin:0 0 20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:14px}
+  .step{display:flex;gap:14px;align-items:flex-start}
+  .num{flex:0 0 28px;height:28px;border-radius:50%;background:var(--acc);color:#fff;display:grid;place-items:center;font-weight:700}
+  .step h2{font-size:16px;margin:2px 0 6px}
+  .step p{margin:0 0 8px;color:var(--mute)}
+  button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 14px;cursor:pointer}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .picked{font-size:13px;color:var(--ok);margin-top:6px;white-space:pre-line}
+  .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:10px 0 4px}
+  .bar>div{height:100%;width:0;background:var(--acc);transition:width .2s}
+  #status{font-size:13px;color:var(--mute)}
+  .stats{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 10px}
+  .stat{background:var(--bg);border-radius:8px;padding:8px 12px;min-width:130px}
+  .stat b{display:block;font-size:22px}
+  .filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .filters button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  td,th{border-bottom:1px solid var(--line);padding:6px;vertical-align:middle;text-align:right}
+  th{color:var(--mute);font-weight:600;position:sticky;top:0;background:#fff}
+  img.t{width:84px;height:84px;object-fit:contain;background:#eee;border-radius:6px}
+  .pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px}
+  .p-ok{background:#dafbe1;color:var(--ok)}.p-warn{background:#fff8c5;color:var(--warn)}.p-bad{background:#ffebe9;color:var(--bad)}
+  .src{color:var(--mute);font-size:12px;word-break:break-all;direction:ltr;text-align:left}
+  .note{font-size:13px;color:var(--mute)}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>مصلّح تواريخ الصور</h1>
+  <p class="sub">بيقارن الصور اللي تاريخها غلط بالباك أب بالشكل، وياخد التاريخ الأصلي ويكتبه جوه نسخة جديدة من الصورة. الصور الأصلية مبتتلمسش، وكل حاجة بتحصل على جهازك من غير إنترنت.</p>
+
+  <div class="card step">
+    <div class="num">1</div>
+    <div>
+      <h2>فولدر الصور اللي تاريخها غلط</h2>
+      <p>مثلاً <bdi dir="ltr">Desktop\202506_a</bdi></p>
+      <button id="pickTarget">اختار الفولدر</button>
+      <input type="file" id="inTarget" webkitdirectory multiple class="hidden">
+      <div class="picked" id="tgtInfo"></div>
+    </div>
+  </div>
+
+  <div class="card step">
+    <div class="num">2</div>
+    <div>
+      <h2>فولدرات الباك أب (ممكن أكتر من فولدر)</h2>
+      <p>مثلاً <bdi dir="ltr">F:\TeraBoxDownload</bdi>. البرنامج بيدور جوه كل الفولدرات الفرعية.</p>
+      <button id="pickSource">ضيف فولدر</button>
+      <input type="file" id="inSource" webkitdirectory multiple class="hidden">
+      <div class="picked" id="srcInfo"></div>
+    </div>
+  </div>
+
+  <div class="card step">
+    <div class="num">3</div>
+    <div style="flex:1">
+      <h2>قارن</h2>
+      <p>ممكن ياخد كام دقيقة لو الباك أب كبير.</p>
+      <button id="run" class="primary" disabled>ابدأ المقارنة</button>
+      <div class="bar"><div id="prog"></div></div>
+      <div id="status"></div>
+    </div>
+  </div>
+
+  <div class="card hidden" id="results">
+    <div class="stats" id="stats"></div>
+    <div class="filters" id="filters"></div>
+    <p class="note">راجع اللي عليه <span class="pill p-warn">راجعها</span>: الشبه مش قوي أو التاريخ جاي من تاريخ الملف بس. شيل علامة ✓ من أي صورة مش متأكد منها.</p>
+    <div style="max-height:60vh;overflow:auto"><table id="tbl"></table></div>
+  </div>
+
+  <div class="card step hidden" id="saveCard">
+    <div class="num">4</div>
+    <div>
+      <h2>احفظ الصور المتصلحة</h2>
+      <p>اختار فولدر فاضي. هيتعمل جواه:<br>
+      • <b>fixed</b>: الصور اللي اتلاقى تاريخها، والتاريخ مكتوب جواها<br>
+      • <b>not_found</b>: الباقي زي ما هو<br>
+      • <b>report.csv</b>: كل صورة وتاريخها وجه منين</p>
+      <button id="save" class="primary">اختار فولدر واحفظ</button>
+      <div class="picked" id="saveInfo"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+// ---------- config ----------
+const IMG_EXT = /\.(jpe?g|png|webp|gif|bmp)$/i;
+const BAD_DAY_START = new Date(2025, 5, 24, 0, 0, 0).getTime();   // dates on/after this are suspect
+const MIN_DATE = new Date(2005, 0, 1).getTime();
+const STRONG = 6, WEAK = 14;                                        // combined hamming thresholds
+
+// ---------- state ----------
+let targets = [], sources = [], results = [], filter = "all";
+
+// ---------- folder reading ----------
+async function walk(dir, prefix, out) {
+  for await (const [name, h] of dir.entries()) {
+    if (h.kind === "directory") await walk(h, prefix + name + "/", out);
+    else if (IMG_EXT.test(name)) { const f = await h.getFile(); out.push({ file: f, path: prefix + name }); }
+  }
+  return out;
+}
+async function pickFolder(inputEl) {
+  if (window.showDirectoryPicker) {
+    try {
+      const d = await showDirectoryPicker({ mode: "read" });
+      setStatus("بيقرا الفولدر…");
+      return { name: d.name, items: await walk(d, d.name + "/", []) };
+    } catch (e) { if (e.name === "AbortError") return null; console.warn(e); }
+  }
+  return new Promise(res => {
+    inputEl.onchange = () => {
+      const items = [...inputEl.files].filter(f => IMG_EXT.test(f.name)).map(f => ({ file: f, path: f.webkitRelativePath || f.name }));
+      res({ name: (items[0]?.path || "").split("/")[0], items });
+      inputEl.value = "";
+    };
+    inputEl.click();
+  });
+}
+
+const $ = id => document.getElementById(id);
+function setStatus(s) { $("status").textContent = s; }
+function setProg(x) { $("prog").style.width = (x * 100).toFixed(1) + "%"; }
+function refreshRun() { $("run").disabled = !(targets.length && sources.length); }
+
+$("pickTarget").onclick = async () => {
+  const r = await pickFolder($("inTarget")); if (!r) return;
+  targets = r.items; $("tgtInfo").textContent = `✓ ${r.name}: ${targets.length} صورة`; setStatus(""); refreshRun();
+};
+$("pickSource").onclick = async () => {
+  const r = await pickFolder($("inSource")); if (!r) return;
+  sources.push(...r.items);
+  $("srcInfo").textContent += `✓ ${r.name}: ${r.items.length} صورة\n`; setStatus(""); refreshRun();
+};
+
+// ---------- perceptual hash ----------
+const cv = (typeof OffscreenCanvas !== "undefined") ? new OffscreenCanvas(64, 64) : Object.assign(document.createElement("canvas"), { width: 64, height: 64 });
+const cx = cv.getContext("2d", { willReadFrequently: true });
+function pop32(x) { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0F0F0F0F) * 0x01010101) >>> 24; }
+function ham(a, b) { return pop32(a[0] ^ b[0]) + pop32(a[1] ^ b[1]); }
+
+async function hashFile(file) {
+  let bmp;
+  try { bmp = await createImageBitmap(file); } catch (e) { return null; }
+  const w = bmp.width, h = bmp.height;
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = "high";
+  cx.fillStyle = "#fff"; cx.fillRect(0, 0, 64, 64);
+  cx.drawImage(bmp, 0, 0, 64, 64); bmp.close && bmp.close();
+  const px = cx.getImageData(0, 0, 64, 64).data;
+  const g = new Float32Array(4096);
+  for (let i = 0; i < 4096; i++) g[i] = px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
+  const box = (cols, rows) => {               // area-average 64x64 -> cols x rows
+    const o = new Float32Array(cols * rows);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const x0 = Math.floor(c * 64 / cols), x1 = Math.floor((c + 1) * 64 / cols), y0 = Math.floor(r * 64 / rows), y1 = Math.floor((r + 1) * 64 / rows);
+      let s = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) s += g[y * 64 + x];
+      o[r * cols + c] = s / ((x1 - x0) * (y1 - y0));
+    }
+    return o;
+  };
+  const d9 = box(9, 8), a8 = box(8, 8);
+  const dh = [0, 0], ah = [0, 0];
+  let bit = 0;
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++, bit++) if (d9[r * 9 + c] > d9[r * 9 + c + 1]) dh[bit >> 5] |= (1 << (bit & 31));
+  let mean = 0; for (const v of a8) mean += v; mean /= 64;
+  let varr = 0; for (const v of a8) varr += (v - mean) ** 2; varr = Math.sqrt(varr / 64);
+  bit = 0; for (const v of a8) { if (v > mean) ah[bit >> 5] |= (1 << (bit & 31)); bit++; }
+  dh[0] >>>= 0; dh[1] >>>= 0; ah[0] >>>= 0; ah[1] >>>= 0;
+  return { dh, ah, ar: w / h, flat: varr < 6, w, h };
+}
+
+// ---------- dates ----------
+const pad = n => String(n).padStart(2, "0");
+function mk(y, mo, d, hh = 12, mi = 0, ss = 0) {
+  y = +y; mo = +mo; d = +d; hh = +hh; mi = +mi; ss = +ss;
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mi > 59 || ss > 59) return null;
+  const t = new Date(y, mo - 1, d, hh, mi, ss).getTime();
+  return (t >= MIN_DATE && t < BAD_DAY_START) ? t : null;
+}
+function dateFromName(name) {
+  const base = name.replace(/\.[^.]+$/, "");
+  let m = base.match(/(?<!\d)((?:19|20)\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?([0-2]\d|3[01])[-_ T]{0,3}([01]\d|2[0-3])[-_.:h]?([0-5]\d)[-_.:m]?([0-5]\d)(?!\d)/);
+  if (m) { const t = mk(m[1], m[2], m[3], m[4], m[5], m[6]); if (t) return { t, how: "اسم الملف (تاريخ + ساعة)" }; }
+  m = base.match(/(?<!\d)(1[2-7]\d{11})(?!\d)/);                    // epoch ms (2008-2026)
+  if (m) { const t = +m[1]; if (t >= MIN_DATE && t < BAD_DAY_START) return { t, how: "اسم الملف (توقيت فيسبوك/ماسنجر)" }; }
+  m = base.match(/(?<!\d)((?:19|20)\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?([0-2]\d|3[01])(?!\d)/);
+  if (m) { const t = mk(m[1], m[2], m[3]); if (t) return { t, how: "اسم الملف (يوم بس)" }; }
+  m = base.match(/(?<!\d)(1[2-7]\d{8})(?!\d)/);                     // epoch seconds
+  if (m) { const t = +m[1] * 1000; if (t >= MIN_DATE && t < BAD_DAY_START) return { t, how: "اسم الملف (توقيت)" }; }
+  return null;
+}
+async function exifDate(file) {
+  if (!/\.jpe?g$/i.test(file.name)) return null;
+  const b = new Uint8Array(await file.slice(0, 196608).arrayBuffer());
+  if (b[0] !== 0xFF || b[1] !== 0xD8) return null;
+  let i = 2;
+  while (i + 4 < b.length && b[i] === 0xFF) {
+    const mk_ = b[i + 1], L = (b[i + 2] << 8) | b[i + 3];
+    if (mk_ === 0xDA) break;
+    if (mk_ === 0xE1 && b[i + 4] === 0x45 && b[i + 5] === 0x78 && b[i + 6] === 0x69 && b[i + 7] === 0x66) {
+      const T = i + 10, le = b[T] === 0x49;
+      const u16 = o => le ? b[T + o] | (b[T + o + 1] << 8) : (b[T + o] << 8) | b[T + o + 1];
+      const u32 = o => (le ? (b[T + o] | (b[T + o + 1] << 8) | (b[T + o + 2] << 16) | (b[T + o + 3] << 24)) : ((b[T + o] << 24) | (b[T + o + 1] << 16) | (b[T + o + 2] << 8) | b[T + o + 3])) >>> 0;
+      const readIfd = off => { const out = {}; if (T + off + 2 > b.length) return out; const n = u16(off); for (let k = 0; k < n; k++) { const e = off + 2 + k * 12; if (T + e + 12 > b.length) break; out[u16(e)] = { type: u16(e + 2), cnt: u32(e + 4), val: u32(e + 8) }; } return out; };
+      const str = en => { if (!en || en.type !== 2) return null; const o = en.cnt > 4 ? en.val : null; if (o === null || T + o + 19 > b.length) return null; let s = ""; for (let k = 0; k < 19; k++) s += String.fromCharCode(b[T + o + k]); return s; };
+      try {
+        const ifd0 = readIfd(u32(4));
+        const ex = ifd0[0x8769] ? readIfd(ifd0[0x8769].val) : {};
+        for (const [s, how] of [[str(ex[0x9003]), "بيانات الصورة الأصلية (EXIF)"], [str(ex[0x9004]), "بيانات الصورة الأصلية (EXIF)"], [str(ifd0[0x0132]), "بيانات الصورة الأصلية (EXIF)"]]) {
+          const m = s && s.match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/);
+          if (m) { const t = mk(...m.slice(1)); if (t) return { t, how }; }
+        }
+      } catch (e) { }
+      return null;
+    }
+    i += 2 + L;
+  }
+  return null;
+}
+async function sourceDate(s) {
+  if (s.date !== undefined) return s.date;
+  let d = await exifDate(s.file);
+  if (!d) d = dateFromName(s.file.name);
+  if (!d && s.file.lastModified >= MIN_DATE && s.file.lastModified < BAD_DAY_START) d = { t: s.file.lastModified, how: "تاريخ الملف في الباك أب", weak: true };
+  s.date = d || null;
+  return s.date;
+}
+
+// ---------- pool ----------
+async function pool(items, n, fn, onTick) {
+  let i = 0, done = 0;
+  const worker = async () => { while (i < items.length) { const k = i++; await fn(items[k], k); done++; if (onTick && (done % 10 === 0 || done === items.length)) onTick(done); } };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+}
+
+// ---------- main ----------
+async function runMatch() {
+  $("run").disabled = true; $("results").classList.add("hidden"); $("saveCard").classList.add("hidden");
+  const total = targets.length + sources.length;
+  // dedupe sources by path
+  const seen = new Set(); sources = sources.filter(s => !seen.has(s.path) && seen.add(s.path));
+  let doneT = 0;
+  setStatus("بيحلل صور الباك أب…");
+  await pool(sources, 6, async s => { if (!s.hash) s.hash = await hashFile(s.file); }, d => { setProg(d / total); setStatus(`بيحلل صور الباك أب… ${d} / ${sources.length}`); });
+  setStatus("بيحلل الصور اللي تاريخها غلط…");
+  await pool(targets, 6, async t => { if (!t.hash) t.hash = await hashFile(t.file); }, d => { doneT = d; setProg((sources.length + d) / total); setStatus(`بيحلل الصور اللي تاريخها غلط… ${d} / ${targets.length}`); });
+  setStatus("بيقارن…");
+  const S = sources.filter(s => s.hash);
+  results = [];
+  for (const t of targets) {
+    const r = { t, best: null, score: 99, date: null, use: false, level: "none" };
+    if (t.hash) {
+      const cands = [];
+      for (const s of S) {
+        const a1 = t.hash.ar, a2 = s.hash.ar;
+        if (Math.abs(a1 - a2) / Math.max(a1, a2) > 0.06) continue;
+        const dh = ham(t.hash.dh, s.hash.dh); if (dh > 12) continue;
+        const sc = dh + ham(t.hash.ah, s.hash.ah);
+        if (sc <= WEAK) cands.push({ s, sc });
+      }
+      cands.sort((a, b) => a.sc - b.sc);
+      if (cands.length) {
+        const bestSc = cands[0].sc;
+        // among near-best candidates, take the earliest reliable date
+        let pick = null;
+        for (const c of cands.filter(c => c.sc <= bestSc + 3)) {
+          const d = await sourceDate(c.s); if (!d) continue;
+          if (!pick || (pick.d.weak && !d.weak) || (!!pick.d.weak === !!d.weak && d.t < pick.d.t)) pick = { ...c, d };
+        }
+        if (!pick) { pick = { ...cands[0], d: null }; }
+        r.best = pick.s; r.score = pick.sc; r.date = pick.d;
+        if (r.date) {
+          const strong = pick.sc <= STRONG && !t.hash.flat && !r.date.weak;
+          r.level = strong ? "ok" : "warn"; r.use = true;
+        } else r.level = "nodate";
+      }
+    }
+    results.push(r);
+  }
+  results.sort((a, b) => ({ warn: 0, ok: 1, nodate: 2, none: 3 }[a.level] - { warn: 0, ok: 1, nodate: 2, none: 3 }[b.level]));
+  setProg(1); setStatus("خلصت المقارنة.");
+  render(); $("run").disabled = false;
+  return summary();
+}
+function summary() {
+  const c = { ok: 0, warn: 0, nodate: 0, none: 0 }; for (const r of results) c[r.level]++;
+  return c;
+}
+$("run").onclick = () => runMatch().catch(e => { setStatus("حصلت مشكلة: " + e.message); console.error(e); $("run").disabled = false; });
+
+// ---------- render ----------
+const LBL = { ok: ["p-ok", "متأكد"], warn: ["p-warn", "راجعها"], nodate: ["p-bad", "لقى الصورة بس من غير تاريخ"], none: ["p-bad", "ملقاش نسخة"] };
+const urls = new Map();
+const url = f => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(f)); return urls.get(f); };
+const fmt = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+function render() {
+  const c = summary();
+  $("stats").innerHTML = `
+    <div class="stat"><b>${targets.length}</b>كل الصور</div>
+    <div class="stat"><b style="color:var(--ok)">${c.ok}</b>اتلاقى تاريخها (متأكد)</div>
+    <div class="stat"><b style="color:var(--warn)">${c.warn}</b>محتاجة مراجعة</div>
+    <div class="stat"><b style="color:var(--bad)">${c.none + c.nodate}</b>ملقاش تاريخ</div>`;
+  const fs = [["all", "الكل"], ["warn", "راجعها"], ["ok", "متأكد"], ["miss", "ملقاش"]];
+  $("filters").innerHTML = fs.map(([k, l]) => `<button data-f="${k}" class="${filter === k ? "on" : ""}">${l}</button>`).join("");
+  $("filters").querySelectorAll("button").forEach(b => b.onclick = () => { filter = b.dataset.f; render(); });
+  const rows = results.map((r, i) => ({ r, i })).filter(({ r }) => filter === "all" || (filter === "miss" ? (r.level === "none" || r.level === "nodate") : r.level === filter));
+  const shown = rows.slice(0, 400);
+  $("tbl").innerHTML = `<tr><th>✓</th><th>الصورة</th><th>النسخة اللي في الباك أب</th><th>التاريخ الحقيقي</th><th>الحالة</th></tr>` +
+    shown.map(({ r, i }) => `<tr>
+      <td><input type="checkbox" data-i="${i}" ${r.use ? "checked" : ""} ${r.date ? "" : "disabled"}></td>
+      <td><img class="t" loading="lazy" src="${url(r.t.file)}"><div class="src">${r.t.file.name}</div></td>
+      <td>${r.best ? `<img class="t" loading="lazy" src="${url(r.best.file)}"><div class="src">${r.best.path}</div>` : "—"}</td>
+      <td>${r.date ? `<b>${fmt(r.date.t)}</b><div class="note">${r.date.how}</div>` : "—"}</td>
+      <td><span class="pill ${LBL[r.level][0]}">${LBL[r.level][1]}</span>${r.best ? `<div class="note">فرق الشبه: ${r.score}</div>` : ""}</td></tr>`).join("") +
+    (rows.length > shown.length ? `<tr><td colspan="5" class="note">ومعاهم ${rows.length - shown.length} صورة كمان مش ظاهرين هنا.</td></tr>` : "");
+  $("tbl").querySelectorAll("input[type=checkbox]").forEach(cb => cb.onchange = () => { results[+cb.dataset.i].use = cb.checked; });
+  $("results").classList.remove("hidden"); $("saveCard").classList.remove("hidden");
+}
+
+// ---------- EXIF writing ----------
+function exifSegment(t) {
+  const d = new Date(t);
+  const s = `${d.getFullYear()}:${pad(d.getMonth() + 1)}:${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}\0`;
+  const off = -d.getTimezoneOffset(), tz = `${off >= 0 ? "+" : "-"}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}\0`;
+  const tiff = new Uint8Array(147); const dv = new DataView(tiff.buffer);
+  tiff.set([0x49, 0x49, 0x2A, 0x00]); dv.setUint32(4, 8, true);
+  const ent = (o, tag, type, cnt, val) => { dv.setUint16(o, tag, true); dv.setUint16(o + 2, type, true); dv.setUint32(o + 4, cnt, true); dv.setUint32(o + 8, val, true); };
+  dv.setUint16(8, 2, true); ent(10, 0x0132, 2, 20, 38); ent(22, 0x8769, 4, 1, 58); dv.setUint32(34, 0, true);
+  const put = (o, str) => { for (let k = 0; k < str.length; k++) tiff[o + k] = str.charCodeAt(k); };
+  put(38, s);
+  dv.setUint16(58, 3, true); ent(60, 0x9003, 2, 20, 100); ent(72, 0x9004, 2, 20, 120); ent(84, 0x9010, 2, 7, 140); dv.setUint32(96, 0, true);
+  put(100, s); put(120, s); put(140, tz);
+  const seg = new Uint8Array(4 + 6 + tiff.length);
+  seg.set([0xFF, 0xE1, ((seg.length - 2) >> 8) & 255, (seg.length - 2) & 255, 0x45, 0x78, 0x69, 0x66, 0, 0]); seg.set(tiff, 10);
+  return seg;
+}
+async function withExif(file, t) {
+  const b = new Uint8Array(await file.arrayBuffer());
+  if (b[0] !== 0xFF || b[1] !== 0xD8) return null;
+  const parts = [b.subarray(0, 2)]; let i = 2, inserted = false;
+  const seg = exifSegment(t);
+  while (i + 4 <= b.length && b[i] === 0xFF) {
+    const m = b[i + 1];
+    if (m === 0xD8 || (m >= 0xD0 && m <= 0xD7) || m === 0x01) { parts.push(b.subarray(i, i + 2)); i += 2; continue; }
+    const L = (b[i + 2] << 8) | b[i + 3];
+    if (m === 0xDA) break;
+    const isExif = m === 0xE1 && b[i + 4] === 0x45 && b[i + 5] === 0x78 && b[i + 6] === 0x69 && b[i + 7] === 0x66;
+    if (!inserted && m !== 0xE0) { parts.push(seg); inserted = true; }
+    if (!isExif) parts.push(b.subarray(i, i + 2 + L));
+    i += 2 + L;
+  }
+  if (!inserted) parts.push(seg);
+  parts.push(b.subarray(i));
+  return new Blob(parts, { type: "image/jpeg" });
+}
+
+// ---------- saving ----------
+async function writeFile(dir, name, data) {
+  const fh = await dir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(data); await w.close();
+}
+async function saveAll(outDir) {
+  const fixed = await outDir.getDirectoryHandle("fixed", { create: true });
+  const miss = await outDir.getDirectoryHandle("not_found", { create: true });
+  const csv = ["\uFEFFالصورة,التاريخ الحقيقي,طريقة معرفة التاريخ,النسخة في الباك أب,فرق الشبه,الحالة,اتحطت في"];
+  let nF = 0, nM = 0, k = 0;
+  for (const r of results) {
+    k++; if (k % 10 === 0) { setStatus(`بيحفظ… ${k} / ${results.length}`); setProg(k / results.length); }
+    const name = r.t.file.name;
+    let placed = "not_found";
+    if (r.use && r.date) {
+      const isJpg = /\.jpe?g$/i.test(name);
+      const blob = isJpg ? await withExif(r.t.file, r.date.t) : null;
+      if (blob) { await writeFile(fixed, name, blob); placed = "fixed"; nF++; }
+      else { await writeFile(miss, name, r.t.file); placed = "not_found (مش JPG، التاريخ في التقرير)"; nM++; }
+    } else { await writeFile(miss, name, r.t.file); nM++; }
+    const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    csv.push([q(name), q(r.date ? fmt(r.date.t) : ""), q(r.date ? r.date.how : ""), q(r.best ? r.best.path : ""), q(r.best ? r.score : ""), q(LBL[r.level][1]), q(placed)].join(","));
+  }
+  await writeFile(outDir, "report.csv", new Blob([csv.join("\r\n")], { type: "text/csv" }));
+  setProg(1); setStatus("خلص الحفظ.");
+  return { fixed: nF, notFound: nM };
+}
+$("save").onclick = async () => {
+  if (!window.showDirectoryPicker) { alert("الحفظ محتاج Chrome أو Edge."); return; }
+  try {
+    const d = await showDirectoryPicker({ mode: "readwrite" });
+    const r = await saveAll(d);
+    $("saveInfo").textContent = `✓ اتحفظ في ${d.name}: ${r.fixed} صورة في fixed و${r.notFound} في not_found، والتقرير في report.csv`;
+  } catch (e) { if (e.name !== "AbortError") { setStatus("حصلت مشكلة في الحفظ: " + e.message); console.error(e); } }
+};
+
+// test hook
+window.__app = { get targets() { return targets }, set targets(v) { targets = v }, get sources() { return sources }, set sources(v) { sources = v }, runMatch, saveAll, get results() { return results }, dateFromName, withExif };
+</script>
+</body>
+</html>
