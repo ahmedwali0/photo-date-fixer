@@ -219,6 +219,7 @@ function dateFromName(name) {
   if (m) { const t = +m[1]; if (t >= MIN_DATE && t < BAD_DAY_START) return { t, how: "اسم الملف (توقيت فيسبوك/ماسنجر)" }; }
   m = base.match(/(?<!\d)((?:19|20)\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?([0-2]\d|3[01])(?!\d)/);
   if (m) { const t = mk(m[1], m[2], m[3]); if (t) return { t, how: "اسم الملف (يوم بس)" }; }
+  if (/^snapchat/i.test(base)) return null;                          // Snapchat-<random id>: not a date
   m = base.match(/(?<!\d)(1[2-7]\d{8})(?!\d)/);                     // epoch seconds
   if (m) { const t = +m[1] * 1000; if (t >= MIN_DATE && t < BAD_DAY_START) return { t, how: "اسم الملف (توقيت)" }; }
   return null;
