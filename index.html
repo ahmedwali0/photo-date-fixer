@@ -90,7 +90,7 @@
       <h2>احفظ الصور المتصلحة</h2>
       <p>اختار فولدر فاضي. هيتعمل جواه:<br>
       • <b>fixed</b>: الصور اللي اتلاقى تاريخها، والتاريخ مكتوب جواها<br>
-      • <b>not_found</b>: الباقي زي ما هو<br>
+      • <b>not_found</b>: الباقي، ومكتوب جواه تاريخه الحالي (24 يونيو) عشان يرجع لنفس مكانه<br>
       • <b>report.csv</b>: كل صورة وتاريخها وجه منين</p>
       <button id="save" class="primary">اختار فولدر واحفظ</button>
       <div class="picked" id="saveInfo"></div>
@@ -289,8 +289,12 @@ async function runMatch() {
   setStatus("بيقارن…");
   const S = sources.filter(s => s.hash);
   results = [];
+  const dayOf = ms => { const d = new Date(ms); return d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate(); };
+  const dc = new Map(); for (const t of targets) dc.set(dayOf(t.file.lastModified), (dc.get(dayOf(t.file.lastModified)) || 0) + 1);
+  const badDay = [...dc.entries()].sort((a, b) => b[1] - a[1])[0][0];
   for (const t of targets) {
     const r = { t, best: null, score: 99, date: null, use: false, level: "none" };
+    if (dayOf(t.file.lastModified) !== badDay) { r.level = "fine"; results.push(r); continue; }
     if (t.hash) {
       const cands = [];
       for (const s of S) {
@@ -319,19 +323,19 @@ async function runMatch() {
     }
     results.push(r);
   }
-  results.sort((a, b) => ({ warn: 0, ok: 1, nodate: 2, none: 3 }[a.level] - { warn: 0, ok: 1, nodate: 2, none: 3 }[b.level]));
+  const ORD = { warn: 0, ok: 1, nodate: 2, none: 3, fine: 4 }; results.sort((a, b) => ORD[a.level] - ORD[b.level]);
   setProg(1); setStatus("خلصت المقارنة.");
   render(); $("run").disabled = false;
   return summary();
 }
 function summary() {
-  const c = { ok: 0, warn: 0, nodate: 0, none: 0 }; for (const r of results) c[r.level]++;
+  const c = { ok: 0, warn: 0, nodate: 0, none: 0, fine: 0 }; for (const r of results) c[r.level]++;
   return c;
 }
 $("run").onclick = () => runMatch().catch(e => { setStatus("حصلت مشكلة: " + e.message); console.error(e); $("run").disabled = false; });
 
 // ---------- render ----------
-const LBL = { ok: ["p-ok", "متأكد"], warn: ["p-warn", "راجعها"], nodate: ["p-bad", "لقى الصورة بس من غير تاريخ"], none: ["p-bad", "ملقاش نسخة"] };
+const LBL = { ok: ["p-ok", "متأكد"], warn: ["p-warn", "راجعها"], nodate: ["p-bad", "لقى الصورة بس من غير تاريخ"], none: ["p-bad", "ملقاش نسخة"], fine: ["p-ok", "تاريخها سليم أصلاً"] };
 const urls = new Map();
 const url = f => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(f)); return urls.get(f); };
 const fmt = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -341,7 +345,8 @@ function render() {
     <div class="stat"><b>${targets.length}</b>كل الصور</div>
     <div class="stat"><b style="color:var(--ok)">${c.ok}</b>اتلاقى تاريخها (متأكد)</div>
     <div class="stat"><b style="color:var(--warn)">${c.warn}</b>محتاجة مراجعة</div>
-    <div class="stat"><b style="color:var(--bad)">${c.none + c.nodate}</b>ملقاش تاريخ</div>`;
+    <div class="stat"><b style="color:var(--bad)">${c.none + c.nodate}</b>ملقاش تاريخ</div>
+    ${c.fine ? `<div class="stat"><b>${c.fine}</b>تاريخها سليم أصلاً (مش هتتنسخ)</div>` : ""}`;
   const fs = [["all", "الكل"], ["warn", "راجعها"], ["ok", "متأكد"], ["miss", "ملقاش"]];
   $("filters").innerHTML = fs.map(([k, l]) => `<button data-f="${k}" class="${filter === k ? "on" : ""}">${l}</button>`).join("");
   $("filters").querySelectorAll("button").forEach(b => b.onclick = () => { filter = b.dataset.f; render(); });
@@ -409,12 +414,16 @@ async function saveAll(outDir) {
     k++; if (k % 10 === 0) { setStatus(`بيحفظ… ${k} / ${results.length}`); setProg(k / results.length); }
     const name = r.t.file.name;
     let placed = "not_found";
-    if (r.use && r.date) {
+    if (r.level === "fine") { placed = "اتسابت (تاريخها سليم)"; }
+    else if (r.use && r.date) {
       const isJpg = /\.jpe?g$/i.test(name);
       const blob = isJpg ? await withExif(r.t.file, r.date.t) : null;
       if (blob) { await writeFile(fixed, name, blob); placed = "fixed"; nF++; }
       else { await writeFile(miss, name, r.t.file); placed = "not_found (مش JPG، التاريخ في التقرير)"; nM++; }
-    } else { await writeFile(miss, name, r.t.file); nM++; }
+    } else {
+      const keep = /\.jpe?g$/i.test(name) ? await withExif(r.t.file, r.t.file.lastModified) : null;   // keep its current day so it returns to the same place
+      await writeFile(miss, name, keep || r.t.file); nM++;
+    }
     const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
     csv.push([q(name), q(r.date ? fmt(r.date.t) : ""), q(r.date ? r.date.how : ""), q(r.best ? r.best.path : ""), q(r.best ? r.score : ""), q(LBL[r.level][1]), q(placed)].join(","));
   }

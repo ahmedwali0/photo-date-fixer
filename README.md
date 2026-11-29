@@ -17,7 +17,11 @@ When several backup copies match, the earliest reliable date wins. Weak matches 
 2. Pick the wrong-dated folder, then one or more backup folders.
 3. Compare, review, then pick an empty output folder. You get:
    - `fixed/` — photos with the real date written inside
-   - `not_found/` — the rest, unchanged
+   - `not_found/` — the rest, with their current (wrong) date written in, so they return to the same place
+   - photos in the folder that aren't on the wrong day are left out (their date is already fine)
    - `report.csv` — every photo, its date, and where it came from
 
 Originals are never modified.
+
+## Putting them back on an iPhone
+Don't rely on Photos' *Merge duplicates*: when two copies have different dates it may keep the wrong one. Instead delete the wrong-dated day from the library (it goes to Recently Deleted for 30 days), then import `fixed/` and `not_found/` (e.g. via iCloud Photos).
