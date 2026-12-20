@@ -168,7 +168,7 @@ let targets = [], sources = [], results = [], filter = "all";
 // ---------- folder reading ----------
 async function walk(dir, prefix, out) {
   for await (const [name, h] of dir.entries()) {
-    if (h.kind === "directory") { if (name !== "fixed-photos") await walk(h, prefix + name + "/", out); }
+    if (h.kind === "directory") { if (!/^fixed-photos/i.test(name)) await walk(h, prefix + name + "/", out); }
     else if (IMG_EXT.test(name)) { const f = await h.getFile(); out.push({ file: f, path: prefix + name }); }
     else if (DATES_FILE.test(name)) await loadDates(await h.getFile());
   }
@@ -646,10 +646,13 @@ $("oneShot").onclick = async () => {
     $("tgtInfo").textContent = `✓ 24-June-fix: ${targets.length} ملف`; $("srcInfo").textContent += `✓ ${root.name}: ${sources.length} ملف\n`;
     if (!targets.length) { $("quickInfo").textContent = "ملقتش فولدر 24-June-fix جوه الفولدر ده."; Q.stage = "no-targets"; return; }
     Q.stage = "matching"; Q.counts = await runMatch();
-    Q.stage = "saving"; const out = await root.getDirectoryHandle("fixed-photos", { create: true });
+    Q.stage = "saving";
+    let outName = "fixed-photos", n = 1;
+    for (;;) { try { await root.getDirectoryHandle(outName); n++; outName = `fixed-photos-${n}`; } catch (e) { break; } }
+    const out = await root.getDirectoryHandle(outName, { create: true }); Q.out = outName;
     Q.saved = await saveAll(out);
     Q.stage = "done";
-    $("quickInfo").textContent = `✓ خلص: ${Q.saved.fixed} ملف اتصلح في fixed-photos\\fixed، و${Q.saved.notFound} في fixed-photos\\not_found`;
+    $("quickInfo").textContent = `✓ خلص: ${Q.saved.fixed} ملف اتصلح في ${outName}\\fixed، و${Q.saved.notFound} في ${outName}\\not_found`;
   } catch (e) { Q.stage = "error"; Q.error = String(e && e.message || e); if (e.name !== "AbortError") setStatus("حصلت مشكلة: " + Q.error); }
 };
 
