@@ -294,6 +294,10 @@ async function runMatch() {
   const total = targets.length + sources.length;
   // dedupe sources by path
   const seen = new Set(); sources = sources.filter(s => !seen.has(s.path) && seen.add(s.path));
+  // a backup folder may contain the wrong-dated folder itself: skip files that are the very same files as the targets
+  const tkey = new Set(targets.map(t => t.file.name.toLowerCase() + "|" + t.file.size));
+  const tdir = new Set(targets.map(t => t.path.split("/").slice(-2, -1)[0]).filter(Boolean));
+  sources = sources.filter(s => !tkey.has(s.file.name.toLowerCase() + "|" + s.file.size) && !s.path.split("/").slice(0, -1).some(d => tdir.has(d)));
   let doneT = 0;
   setStatus("بيحلل صور الباك أب…");
   await pool(sources, 6, async s => { if (!s.hash) s.hash = await hashFile(s.file); }, d => { setProg(d / total); setStatus(`بيحلل صور الباك أب… ${d} / ${sources.length}`); });
