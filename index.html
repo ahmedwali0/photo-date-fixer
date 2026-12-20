@@ -37,6 +37,22 @@
   .src{color:var(--mute);font-size:12px;word-break:break-all;direction:ltr;text-align:left}
   .note{font-size:13px;color:var(--mute)}
   .hidden{display:none}
+  img.t,video.t{cursor:zoom-in}
+  #viewer{position:fixed;inset:0;background:#0b0d11;z-index:50;display:flex;flex-direction:column;color:#fff}
+  #viewer.hidden{display:none}
+  #vTop{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid #2a2f37;font-size:14px}
+  #vTop b{font-size:16px}
+  #vTop .sp{flex:1}
+  #vTop button{background:#22272e;color:#fff;border-color:#3a414b}
+  #vPanes{flex:1;display:flex;gap:12px;padding:12px;min-height:0}
+  .vPane{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+  .vPane h3{margin:0 0 6px;font-size:13px;color:#aab2bd;font-weight:600}
+  .vBox{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;border-radius:8px;overflow:hidden}
+  .vBox img,.vBox video{max-width:100%;max-height:100%;object-fit:contain}
+  .vPane .src{color:#8b949e;margin-top:6px;text-align:center}
+  #vNav{display:flex;justify-content:center;gap:10px;padding:10px;border-top:1px solid #2a2f37}
+  #vNav button{background:#22272e;color:#fff;border-color:#3a414b;min-width:110px}
+  #vUse{display:flex;align-items:center;gap:6px}
 </style>
 </head>
 <body>
@@ -87,7 +103,7 @@
   <div class="card hidden" id="results">
     <div class="stats" id="stats"></div>
     <div class="filters" id="filters"></div>
-    <p class="note">راجع اللي عليه <span class="pill p-warn">راجعها</span>: الشبه مش قوي أو التاريخ جاي من تاريخ الملف بس. شيل علامة ✓ من أي صورة مش متأكد منها.</p>
+    <p class="note">راجع اللي عليه <span class="pill p-warn">راجعها</span>: الشبه مش قوي أو التاريخ جاي من تاريخ الملف بس. شيل علامة ✓ من أي صورة مش متأكد منها. <b>دوس على أي صورة عشان تكبّرها</b> وتشوفها جنب النسخة اللي في الباك أب. الأسهم بتنقلك بين الصور، والمسافة بتعلّم أو تشيل العلامة.</p>
     <div style="max-height:60vh;overflow:auto"><table id="tbl"></table></div>
   </div>
 
@@ -104,6 +120,22 @@
     </div>
   </div>
 </main>
+
+<div id="viewer" class="hidden" role="dialog" aria-label="عارض الصور">
+  <div id="vTop">
+    <span id="vPos"></span>
+    <b id="vDate"></b><span id="vHow" class="note" style="color:#aab2bd"></span>
+    <span id="vPill"></span>
+    <span class="sp"></span>
+    <label id="vUse"><input type="checkbox" id="vChk"> استخدم التاريخ ده</label>
+    <button id="vClose">قفل ✕</button>
+  </div>
+  <div id="vPanes">
+    <div class="vPane"><h3>الصورة اللي تاريخها غلط</h3><div class="vBox" id="vA"></div><div class="src" id="vAn"></div></div>
+    <div class="vPane" id="vBpane"><h3>النسخة اللي في الباك أب</h3><div class="vBox" id="vB"></div><div class="src" id="vBn"></div></div>
+  </div>
+  <div id="vNav"><button id="vPrev">→ اللي قبلها</button><button id="vNext">اللي بعدها ←</button></div>
+</div>
 
 <script>
 "use strict";
@@ -386,7 +418,7 @@ function render() {
   const rows = results.map((r, i) => ({ r, i })).filter(({ r }) => filter === "all" || (filter === "miss" ? (r.level === "none" || r.level === "nodate") : r.level === filter));
   const shown = rows.slice(0, 400);
   $("tbl").innerHTML = `<tr><th>✓</th><th>الصورة</th><th>النسخة اللي في الباك أب</th><th>التاريخ الحقيقي</th><th>الحالة</th></tr>` +
-    shown.map(({ r, i }) => `<tr>
+    shown.map(({ r, i }) => `<tr data-i="${i}">
       <td><input type="checkbox" data-i="${i}" ${r.use ? "checked" : ""} ${r.date ? "" : "disabled"}></td>
       <td>${thumb(r.t.file)}<div class="src">${r.t.file.name}</div></td>
       <td>${r.best ? `${thumb(r.best.file)}<div class="src">${r.best.path}</div>` : "—"}</td>
@@ -394,8 +426,43 @@ function render() {
       <td><span class="pill ${LBL[r.level][0]}">${LBL[r.level][1]}</span>${r.best ? `<div class="note">فرق الشبه: ${r.score}</div>` : ""}</td></tr>`).join("") +
     (rows.length > shown.length ? `<tr><td colspan="5" class="note">ومعاهم ${rows.length - shown.length} صورة كمان مش ظاهرين هنا.</td></tr>` : "");
   $("tbl").querySelectorAll("input[type=checkbox]").forEach(cb => cb.onchange = () => { results[+cb.dataset.i].use = cb.checked; });
+  viewList = shown.map(x => x.i);
+  $("tbl").querySelectorAll("tr[data-i]").forEach(tr => tr.querySelectorAll(".t").forEach(el => el.onclick = () => openViewer(+tr.dataset.i)));
   $("results").classList.remove("hidden"); $("saveCard").classList.remove("hidden");
 }
+
+// ---------- image viewer ----------
+let viewList = [], viewAt = -1;
+function media(f) {
+  if (!f) return "";
+  return VID_EXT.test(f.name) ? `<video src="${url(f)}" controls muted autoplay loop playsinline></video>` : `<img src="${url(f)}" alt="">`;
+}
+function showView() {
+  const i = viewList[viewAt], r = results[i]; if (!r) return;
+  $("vPos").textContent = `${viewAt + 1} / ${viewList.length}`;
+  $("vDate").textContent = r.date ? fmt(r.date.t) : "ملقاش تاريخ";
+  $("vHow").textContent = r.date ? r.date.how : "";
+  $("vPill").innerHTML = `<span class="pill ${LBL[r.level][0]}">${LBL[r.level][1]}</span>${r.best ? ` <span class="note" style="color:#aab2bd">فرق الشبه: ${r.score}</span>` : ""}`;
+  $("vA").innerHTML = media(r.t.file); $("vAn").textContent = r.t.file.name;
+  $("vBpane").style.display = r.best ? "" : "none";
+  $("vB").innerHTML = media(r.best && r.best.file); $("vBn").textContent = r.best ? r.best.path : "";
+  $("vChk").checked = !!r.use; $("vChk").disabled = !r.date;
+  $("vPrev").disabled = viewAt <= 0; $("vNext").disabled = viewAt >= viewList.length - 1;
+}
+function openViewer(i) { viewAt = Math.max(0, viewList.indexOf(i)); $("viewer").classList.remove("hidden"); document.body.style.overflow = "hidden"; showView(); }
+function closeViewer() { $("viewer").classList.add("hidden"); document.body.style.overflow = ""; $("vA").innerHTML = $("vB").innerHTML = ""; render(); }
+function step(d) { const n = viewAt + d; if (n >= 0 && n < viewList.length) { viewAt = n; showView(); } }
+$("vClose").onclick = closeViewer;
+$("vPrev").onclick = () => step(-1); $("vNext").onclick = () => step(1);
+$("vChk").onchange = () => { const r = results[viewList[viewAt]]; if (r) r.use = $("vChk").checked; };
+$("viewer").addEventListener("click", e => { if (e.target.id === "viewer" || e.target.id === "vPanes") closeViewer(); });
+document.addEventListener("keydown", e => {
+  if ($("viewer").classList.contains("hidden")) return;
+  if (e.key === "Escape") closeViewer();
+  else if (e.key === "ArrowLeft") step(1);       // RTL: left = next
+  else if (e.key === "ArrowRight") step(-1);
+  else if (e.key === " ") { e.preventDefault(); if (!$("vChk").disabled) { $("vChk").checked = !$("vChk").checked; $("vChk").onchange(); } }
+});
 
 // ---------- EXIF writing ----------
 function exifSegment(t) {
