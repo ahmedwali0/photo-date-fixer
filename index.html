@@ -113,6 +113,7 @@
       <h2>احفظ الصور المتصلحة</h2>
       <p>اختار فولدر فاضي. هيتعمل جواه:<br>
       • <b>fixed</b>: الصور والفيديوهات اللي اتلاقى تاريخها، والتاريخ مكتوب جواها<br>
+      • <b>approx</b>: اللي ملقاش ليه نسخة، فاتحط له تاريخ تقريبي من الملفات اللي اتنقلت جنبه (احتياطي)<br>
       • <b>not_found</b>: الباقي، ومكتوب جواه تاريخه الحالي (24 يونيو) عشان يرجع لنفس مكانه<br>
       • <b>report.csv</b>: كل صورة وتاريخها وجه منين</p>
       <button id="save" class="primary">اختار فولدر واحفظ</button>
@@ -386,19 +387,20 @@ async function runMatch() {
     }
     results.push(r);
   }
-  const ORD = { warn: 0, tiktok: 1, ok: 2, nodate: 3, none: 4, fine: 5 }; results.sort((a, b) => ORD[a.level] - ORD[b.level]);
+  approxFill(results);
+  const ORD = { warn: 0, tiktok: 1, approx: 2, ok: 3, nodate: 4, none: 5, fine: 6 }; results.sort((a, b) => ORD[a.level] - ORD[b.level]);
   setProg(1); setStatus("خلصت المقارنة.");
   render(); $("run").disabled = false;
   return summary();
 }
 function summary() {
-  const c = { ok: 0, warn: 0, tiktok: 0, nodate: 0, none: 0, fine: 0 }; for (const r of results) c[r.level]++;
+  const c = { ok: 0, warn: 0, tiktok: 0, approx: 0, nodate: 0, none: 0, fine: 0 }; for (const r of results) c[r.level]++;
   return c;
 }
 $("run").onclick = () => runMatch().catch(e => { setStatus("حصلت مشكلة: " + e.message); console.error(e); $("run").disabled = false; });
 
 // ---------- render ----------
-const LBL = { ok: ["p-ok", "متأكد"], warn: ["p-warn", "راجعها"], nodate: ["p-bad", "لقى الصورة بس من غير تاريخ"], none: ["p-bad", "ملقاش نسخة"], fine: ["p-ok", "تاريخها سليم أصلاً"], tiktok: ["p-warn", "تاريخ نشره على تيك توك"] };
+const LBL = { ok: ["p-ok", "متأكد"], warn: ["p-warn", "راجعها"], nodate: ["p-bad", "لقى الصورة بس من غير تاريخ"], none: ["p-bad", "ملقاش نسخة"], fine: ["p-ok", "تاريخها سليم أصلاً"], tiktok: ["p-warn", "تاريخ نشره على تيك توك"], approx: ["p-warn", "تقريبي (من الملفات اللي جنبه)"] };
 const urls = new Map();
 const url = f => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(f)); return urls.get(f); };
 const fmt = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -410,9 +412,10 @@ function render() {
     <div class="stat"><b style="color:var(--ok)">${c.ok}</b>اتلاقى تاريخها (متأكد)</div>
     <div class="stat"><b style="color:var(--warn)">${c.warn}</b>محتاجة مراجعة</div>
     ${c.tiktok ? `<div class="stat"><b style="color:var(--warn)">${c.tiktok}</b>فيديو تيك توك (تاريخ النشر)</div>` : ""}
+    ${c.approx ? `<div class="stat"><b style="color:var(--warn)">${c.approx}</b>تاريخ تقريبي (احتياطي)</div>` : ""}
     <div class="stat"><b style="color:var(--bad)">${c.none + c.nodate}</b>ملقاش تاريخ</div>
     ${c.fine ? `<div class="stat"><b>${c.fine}</b>تاريخها سليم أصلاً (مش هتتنسخ)</div>` : ""}`;
-  const fs = [["all", "الكل"], ["warn", "راجعها"], ["tiktok", "تيك توك"], ["ok", "متأكد"], ["miss", "ملقاش"]];
+  const fs = [["all", "الكل"], ["warn", "راجعها"], ["approx", "تقريبي"], ["tiktok", "تيك توك"], ["ok", "متأكد"], ["miss", "ملقاش"]];
   $("filters").innerHTML = fs.map(([k, l]) => `<button data-f="${k}" class="${filter === k ? "on" : ""}">${l}</button>`).join("");
   $("filters").querySelectorAll("button").forEach(b => b.onclick = () => { filter = b.dataset.f; render(); });
   const rows = results.map((r, i) => ({ r, i })).filter(({ r }) => filter === "all" || (filter === "miss" ? (r.level === "none" || r.level === "nodate") : r.level === filter));
@@ -501,6 +504,28 @@ async function withExif(file, t) {
   return new Blob(parts, { type: "image/jpeg" });
 }
 
+// ---------- fallback: files were transferred in date order, so an unmatched file sits between neighbours of known date ----------
+function approxFill(results) {
+  const seq = results.filter(r => r.level !== "fine" && r.t.cur).slice().sort((a, b) => a.t.cur - b.t.cur || (a.t.file.name < b.t.file.name ? -1 : 1));
+  const anchorIdx = []; seq.forEach((r, i) => { if (r.level === "ok" && r.date) anchorIdx.push(i); });
+  if (anchorIdx.length < 6) return;
+  const med = a => { const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+  let k = 0;
+  seq.forEach((r, i) => {
+    while (k < anchorIdx.length && anchorIdx[k] < i) k++;
+    if (r.date && r.level !== "nodate") return;                 // only files with no date at all
+    const before = anchorIdx.slice(Math.max(0, k - 3), k), after = anchorIdx.slice(k, k + 3).filter(j => j > i);
+    if (before.length < 2 || after.length < 2) return;
+    const lo = med(before.map(j => seq[j].date.t)), hi = med(after.map(j => seq[j].date.t));
+    if (hi < lo) return;                                        // neighbours disagree: leave it
+    const pi = before[before.length - 1], ni = after[0];
+    const t = Math.round(lo + (hi - lo) * ((i - pi) / Math.max(1, ni - pi)));
+    const day = x => { const d = new Date(x); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+    r.date = { t, how: lo === hi || day(lo) === day(hi) ? `تقريبي: نفس يوم الملفات اللي جنبه` : `تقريبي: بين ${day(lo)} و ${day(hi)}`, approx: true };
+    r.level = "approx"; r.use = true;
+  });
+}
+
 // ---------- current date of a wrong-dated file ----------
 function currentDate(file) {
   const m = file.name.match(/(20\d\d)-(\d\d)-(\d\d)[ _](\d\d)(\d\d)(\d\d)/);
@@ -574,6 +599,7 @@ async function writeFile(dir, name, data) {
 async function saveAll(outDir) {
   const fixed = await outDir.getDirectoryHandle("fixed", { create: true });
   const miss = await outDir.getDirectoryHandle("not_found", { create: true });
+  let approxDir = null;
   const csv = ["\uFEFFالصورة,التاريخ الحقيقي,طريقة معرفة التاريخ,النسخة في الباك أب,فرق الشبه,الحالة,اتحطت في"];
   let nF = 0, nM = 0, k = 0;
   for (const r of results) {
@@ -583,7 +609,8 @@ async function saveAll(outDir) {
     if (r.level === "fine") { placed = "اتسابت (تاريخها سليم)"; }
     else if (r.use && r.date) {
       const blob = await withDate(r.t.file, r.date.t);
-      if (blob) { await writeFile(fixed, name, blob); placed = "fixed"; nF++; }
+      const dest = r.level === "approx" ? (approxDir = approxDir || await outDir.getDirectoryHandle("approx", { create: true })) : fixed;
+      if (blob) { await writeFile(dest, name, blob); placed = r.level === "approx" ? "approx" : "fixed"; nF++; }
       else { await writeFile(miss, name, r.t.file); placed = "not_found (نوع ملف مش مدعوم، التاريخ في التقرير)"; nM++; }
     } else {
       const keep = await withDate(r.t.file, r.t.cur || r.t.file.lastModified);   // keep its current date so it returns to the same place
@@ -627,7 +654,7 @@ $("oneShot").onclick = async () => {
 };
 
 // test hook
-window.__app = { get targets() { return targets }, set targets(v) { targets = v }, get sources() { return sources }, set sources(v) { sources = v }, runMatch, saveAll, loadDates, get results() { return results }, dateFromName, withExif };
+window.__app = { get targets() { return targets }, set targets(v) { targets = v }, get sources() { return sources }, set sources(v) { sources = v }, runMatch, saveAll, loadDates, approxFill, get results() { return results }, dateFromName, withExif };
 </script>
 </body>
 </html>
