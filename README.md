@@ -12,6 +12,9 @@ It matches each wrong-dated photo against a backup (TeraBox, old phone, WhatsApp
 
 When several backup copies match, the earliest reliable date wins. Weak matches are flagged for review with side-by-side thumbnails.
 
+## Videos
+Videos (MOV/MP4) are matched by a frame and their length. For TikTok videos with no copy in the backup, the date comes from the TikTok video id stored in the file (the id encodes when the video was posted). Dates are written into the video's `mvhd/tkhd/mdhd` times and its QuickTime creation date.
+
 ## Use
 1. Open `index.html` in Chrome or Edge (no install, nothing is uploaded).
 2. Pick the wrong-dated folder, then one or more backup folders.

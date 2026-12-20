@@ -89,7 +89,7 @@
     <div>
       <h2>احفظ الصور المتصلحة</h2>
       <p>اختار فولدر فاضي. هيتعمل جواه:<br>
-      • <b>fixed</b>: الصور اللي اتلاقى تاريخها، والتاريخ مكتوب جواها<br>
+      • <b>fixed</b>: الصور والفيديوهات اللي اتلاقى تاريخها، والتاريخ مكتوب جواها<br>
       • <b>not_found</b>: الباقي، ومكتوب جواه تاريخه الحالي (24 يونيو) عشان يرجع لنفس مكانه<br>
       • <b>report.csv</b>: كل صورة وتاريخها وجه منين</p>
       <button id="save" class="primary">اختار فولدر واحفظ</button>
@@ -101,7 +101,8 @@
 <script>
 "use strict";
 // ---------- config ----------
-const IMG_EXT = /\.(jpe?g|png|webp|gif|bmp)$/i;
+const IMG_EXT = /\.(jpe?g|png|webp|gif|bmp|heic|mov|mp4|m4v|3gp)$/i;   // photos and videos
+const VID_EXT = /\.(mov|mp4|m4v|3gp)$/i;
 const BAD_DAY_START = new Date(2025, 5, 24, 0, 0, 0).getTime();   // dates on/after this are suspect
 const MIN_DATE = new Date(2005, 0, 1).getTime();
 const STRONG = 6, WEAK = 14;                                        // combined hamming thresholds
@@ -173,13 +174,25 @@ const cx = cv.getContext("2d", { willReadFrequently: true });
 function pop32(x) { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0F0F0F0F) * 0x01010101) >>> 24; }
 function ham(a, b) { return pop32(a[0] ^ b[0]) + pop32(a[1] ^ b[1]); }
 
+function videoFrame(file) {
+  return new Promise(res => {
+    const v = document.createElement("video"); const u = URL.createObjectURL(file);
+    let done = false; const fin = x => { if (done) return; done = true; clearTimeout(to); res(x); setTimeout(() => { v.removeAttribute("src"); v.load(); URL.revokeObjectURL(u); }, 0); };
+    const to = setTimeout(() => fin(null), 15000);
+    v.muted = true; v.preload = "auto"; v.playsInline = true;
+    v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 2) * 0.3); };
+    v.onseeked = () => fin({ el: v, w: v.videoWidth, h: v.videoHeight, dur: v.duration });
+    v.onerror = () => fin(null);
+    v.src = u;
+  });
+}
 async function hashFile(file) {
-  let bmp;
-  try { bmp = await createImageBitmap(file); } catch (e) { return null; }
-  const w = bmp.width, h = bmp.height;
+  let bmp, w, h, dur = null, isVid = VID_EXT.test(file.name);
+  if (isVid) { const fr = await videoFrame(file); if (!fr || !fr.w) return null; bmp = fr.el; w = fr.w; h = fr.h; dur = fr.dur; }
+  else { try { bmp = await createImageBitmap(file); } catch (e) { return null; } w = bmp.width; h = bmp.height; }
   cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = "high";
   cx.fillStyle = "#fff"; cx.fillRect(0, 0, 64, 64);
-  cx.drawImage(bmp, 0, 0, 64, 64); bmp.close && bmp.close();
+  cx.drawImage(bmp, 0, 0, 64, 64); if (!isVid) bmp.close && bmp.close();
   const px = cx.getImageData(0, 0, 64, 64).data;
   const g = new Float32Array(4096);
   for (let i = 0; i < 4096; i++) g[i] = px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
@@ -200,7 +213,7 @@ async function hashFile(file) {
   let varr = 0; for (const v of a8) varr += (v - mean) ** 2; varr = Math.sqrt(varr / 64);
   bit = 0; for (const v of a8) { if (v > mean) ah[bit >> 5] |= (1 << (bit & 31)); bit++; }
   dh[0] >>>= 0; dh[1] >>>= 0; ah[0] >>>= 0; ah[1] >>>= 0;
-  return { dh, ah, ar: w / h, flat: varr < 6, w, h };
+  return { dh, ah, ar: w / h, flat: varr < 6, w, h, vid: isVid, dur };
 }
 
 // ---------- dates ----------
@@ -290,14 +303,17 @@ async function runMatch() {
   const S = sources.filter(s => s.hash);
   results = [];
   const dayOf = ms => { const d = new Date(ms); return d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate(); };
-  const dc = new Map(); for (const t of targets) dc.set(dayOf(t.file.lastModified), (dc.get(dayOf(t.file.lastModified)) || 0) + 1);
+  for (const t of targets) t.cur = currentDate(t.file);
+  const dc = new Map(); for (const t of targets) dc.set(dayOf(t.cur), (dc.get(dayOf(t.cur)) || 0) + 1);
   const badDay = [...dc.entries()].sort((a, b) => b[1] - a[1])[0][0];
   for (const t of targets) {
     const r = { t, best: null, score: 99, date: null, use: false, level: "none" };
-    if (dayOf(t.file.lastModified) !== badDay) { r.level = "fine"; results.push(r); continue; }
+    if (dayOf(t.cur) !== badDay) { r.level = "fine"; results.push(r); continue; }
     if (t.hash) {
       const cands = [];
       for (const s of S) {
+        if (t.hash.vid !== s.hash.vid) continue;
+        if (t.hash.vid && t.hash.dur && s.hash.dur && Math.abs(t.hash.dur - s.hash.dur) > 1.5) continue;
         const a1 = t.hash.ar, a2 = s.hash.ar;
         if (Math.abs(a1 - a2) / Math.max(a1, a2) > 0.06) continue;
         const dh = ham(t.hash.dh, s.hash.dh); if (dh > 12) continue;
@@ -321,33 +337,39 @@ async function runMatch() {
         } else r.level = "nodate";
       }
     }
+    if (!r.date && VID_EXT.test(t.file.name)) {
+      const tk = await tiktokDate(t.file);
+      if (tk) { r.date = tk; r.level = "tiktok"; r.use = true; }
+    }
     results.push(r);
   }
-  const ORD = { warn: 0, ok: 1, nodate: 2, none: 3, fine: 4 }; results.sort((a, b) => ORD[a.level] - ORD[b.level]);
+  const ORD = { warn: 0, tiktok: 1, ok: 2, nodate: 3, none: 4, fine: 5 }; results.sort((a, b) => ORD[a.level] - ORD[b.level]);
   setProg(1); setStatus("خلصت المقارنة.");
   render(); $("run").disabled = false;
   return summary();
 }
 function summary() {
-  const c = { ok: 0, warn: 0, nodate: 0, none: 0, fine: 0 }; for (const r of results) c[r.level]++;
+  const c = { ok: 0, warn: 0, tiktok: 0, nodate: 0, none: 0, fine: 0 }; for (const r of results) c[r.level]++;
   return c;
 }
 $("run").onclick = () => runMatch().catch(e => { setStatus("حصلت مشكلة: " + e.message); console.error(e); $("run").disabled = false; });
 
 // ---------- render ----------
-const LBL = { ok: ["p-ok", "متأكد"], warn: ["p-warn", "راجعها"], nodate: ["p-bad", "لقى الصورة بس من غير تاريخ"], none: ["p-bad", "ملقاش نسخة"], fine: ["p-ok", "تاريخها سليم أصلاً"] };
+const LBL = { ok: ["p-ok", "متأكد"], warn: ["p-warn", "راجعها"], nodate: ["p-bad", "لقى الصورة بس من غير تاريخ"], none: ["p-bad", "ملقاش نسخة"], fine: ["p-ok", "تاريخها سليم أصلاً"], tiktok: ["p-warn", "تاريخ نشره على تيك توك"] };
 const urls = new Map();
 const url = f => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(f)); return urls.get(f); };
 const fmt = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const thumb = f => VID_EXT.test(f.name) ? `<video class="t" muted preload="metadata" src="${url(f)}#t=1"></video>` : `<img class="t" loading="lazy" src="${url(f)}">`;
 function render() {
   const c = summary();
   $("stats").innerHTML = `
-    <div class="stat"><b>${targets.length}</b>كل الصور</div>
+    <div class="stat"><b>${targets.length}</b>كل الملفات</div>
     <div class="stat"><b style="color:var(--ok)">${c.ok}</b>اتلاقى تاريخها (متأكد)</div>
     <div class="stat"><b style="color:var(--warn)">${c.warn}</b>محتاجة مراجعة</div>
+    ${c.tiktok ? `<div class="stat"><b style="color:var(--warn)">${c.tiktok}</b>فيديو تيك توك (تاريخ النشر)</div>` : ""}
     <div class="stat"><b style="color:var(--bad)">${c.none + c.nodate}</b>ملقاش تاريخ</div>
     ${c.fine ? `<div class="stat"><b>${c.fine}</b>تاريخها سليم أصلاً (مش هتتنسخ)</div>` : ""}`;
-  const fs = [["all", "الكل"], ["warn", "راجعها"], ["ok", "متأكد"], ["miss", "ملقاش"]];
+  const fs = [["all", "الكل"], ["warn", "راجعها"], ["tiktok", "تيك توك"], ["ok", "متأكد"], ["miss", "ملقاش"]];
   $("filters").innerHTML = fs.map(([k, l]) => `<button data-f="${k}" class="${filter === k ? "on" : ""}">${l}</button>`).join("");
   $("filters").querySelectorAll("button").forEach(b => b.onclick = () => { filter = b.dataset.f; render(); });
   const rows = results.map((r, i) => ({ r, i })).filter(({ r }) => filter === "all" || (filter === "miss" ? (r.level === "none" || r.level === "nodate") : r.level === filter));
@@ -355,8 +377,8 @@ function render() {
   $("tbl").innerHTML = `<tr><th>✓</th><th>الصورة</th><th>النسخة اللي في الباك أب</th><th>التاريخ الحقيقي</th><th>الحالة</th></tr>` +
     shown.map(({ r, i }) => `<tr>
       <td><input type="checkbox" data-i="${i}" ${r.use ? "checked" : ""} ${r.date ? "" : "disabled"}></td>
-      <td><img class="t" loading="lazy" src="${url(r.t.file)}"><div class="src">${r.t.file.name}</div></td>
-      <td>${r.best ? `<img class="t" loading="lazy" src="${url(r.best.file)}"><div class="src">${r.best.path}</div>` : "—"}</td>
+      <td>${thumb(r.t.file)}<div class="src">${r.t.file.name}</div></td>
+      <td>${r.best ? `${thumb(r.best.file)}<div class="src">${r.best.path}</div>` : "—"}</td>
       <td>${r.date ? `<b>${fmt(r.date.t)}</b><div class="note">${r.date.how}</div>` : "—"}</td>
       <td><span class="pill ${LBL[r.level][0]}">${LBL[r.level][1]}</span>${r.best ? `<div class="note">فرق الشبه: ${r.score}</div>` : ""}</td></tr>`).join("") +
     (rows.length > shown.length ? `<tr><td colspan="5" class="note">ومعاهم ${rows.length - shown.length} صورة كمان مش ظاهرين هنا.</td></tr>` : "");
@@ -401,6 +423,72 @@ async function withExif(file, t) {
   return new Blob(parts, { type: "image/jpeg" });
 }
 
+// ---------- current date of a wrong-dated file ----------
+function currentDate(file) {
+  const m = file.name.match(/(20\d\d)-(\d\d)-(\d\d)[ _](\d\d)(\d\d)(\d\d)/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+  return file.lastModified;
+}
+
+// ---------- TikTok: the video id (in the file's metadata) carries the post time ----------
+async function tiktokDate(file) {
+  const head = new Uint8Array(await file.slice(0, 1 << 20).arrayBuffer());
+  const tail = new Uint8Array(await file.slice(Math.max(0, file.size - (1 << 20))).arrayBuffer());
+  let txt = ""; for (const b of [head, tail]) { for (let i = 0; i < b.length; i += 8192) txt += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); txt += "\n"; }
+  const re = /(?:vid|aweme_id|item_id|video_id)\W{0,4}(\d{19})|(?<!\d)([67]\d{18})(?!\d)/g; let m;
+  while ((m = re.exec(txt))) {
+    const id = BigInt(m[1] || m[2]); const t = Number(id >> 32n) * 1000;
+    if (t >= new Date(2016, 0, 1).getTime() && t < BAD_DAY_START) return { t, how: "تاريخ نشر الفيديو على تيك توك (من رقم الفيديو)" };
+  }
+  return null;
+}
+
+// ---------- write the date into the file ----------
+async function withDate(file, t) {
+  if (/\.jpe?g$/i.test(file.name)) return withExif(file, t);
+  if (/\.png$/i.test(file.name)) return withPngExif(file, t);
+  if (VID_EXT.test(file.name)) return withVideoDate(file, t);
+  return null;
+}
+const CRC = (() => { const T = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; } return T; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+async function withPngExif(file, t) {
+  const b = new Uint8Array(await file.arrayBuffer());
+  if (b[0] !== 0x89 || b[1] !== 0x50) return null;
+  const tiff = exifSegment(t).subarray(10);
+  const chunk = new Uint8Array(12 + tiff.length); const dv = new DataView(chunk.buffer);
+  dv.setUint32(0, tiff.length); chunk.set([0x65, 0x58, 0x49, 0x66], 4); chunk.set(tiff, 8);
+  dv.setUint32(8 + tiff.length, crc32(chunk.subarray(4, 8 + tiff.length)));
+  const parts = [b.subarray(0, 8)]; let i = 8;
+  while (i + 8 <= b.length) {
+    const L = new DataView(b.buffer, b.byteOffset + i).getUint32(0); const type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
+    if (type !== "eXIf") parts.push(b.subarray(i, i + 12 + L));
+    if (type === "IHDR") parts.push(chunk);
+    i += 12 + L;
+  }
+  return new Blob(parts, { type: "image/png" });
+}
+async function withVideoDate(file, t) {
+  const b = new Uint8Array(await file.arrayBuffer()); const dv = new DataView(b.buffer);
+  const mac = Math.floor(t / 1000) + 2082844800;   // seconds since 1904
+  const box = (o, end, cb) => { while (o + 8 <= end) { let sz = dv.getUint32(o); const ty = String.fromCharCode(b[o + 4], b[o + 5], b[o + 6], b[o + 7]); let hdr = 8; if (sz === 1) { sz = Number(dv.getBigUint64(o + 8)); hdr = 16; } else if (sz === 0) sz = end - o; if (sz < hdr || o + sz > end) break; cb(ty, o, o + hdr, o + sz); o += sz; } };
+  let moov = null, touched = 0;
+  box(0, b.length, (ty, o, c, e) => { if (ty === "moov") moov = [c, e]; });
+  if (!moov) return null;
+  const setTimes = c => { const v = b[c]; if (v === 1) { dv.setBigUint64(c + 4, BigInt(mac)); dv.setBigUint64(c + 12, BigInt(mac)); } else { dv.setUint32(c + 4, mac); dv.setUint32(c + 8, mac); } touched++; };
+  const walk = (c, e) => box(c, e, (ty, o, cc, ee) => { if (ty === "mvhd" || ty === "tkhd" || ty === "mdhd") setTimes(cc); else if (["trak", "mdia", "minf", "edts"].includes(ty)) walk(cc, ee); });
+  walk(moov[0], moov[1]);
+  // QuickTime "creationdate" text (e.g. 2025-06-24T22:31:05+0300): same length, replace in place
+  const d = new Date(t), off = -d.getTimezoneOffset();
+  const iso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${off >= 0 ? "+" : "-"}${pad(Math.floor(Math.abs(off) / 60))}${pad(Math.abs(off) % 60)}`;
+  for (let i = moov[0]; i + 24 <= moov[1]; i++) {
+    if (b[i] !== 0x32 || b[i + 1] !== 0x30 || b[i + 4] !== 0x2D || b[i + 10] !== 0x54) continue;
+    let s = ""; for (let k = 0; k < 24; k++) s += String.fromCharCode(b[i + k]);
+    if (/^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4}$/.test(s)) { for (let k = 0; k < 24; k++) b[i + k] = iso.charCodeAt(k); touched++; i += 23; }
+  }
+  return touched ? new Blob([b], { type: file.type || "video/quicktime" }) : null;
+}
+
 // ---------- saving ----------
 async function writeFile(dir, name, data) {
   const fh = await dir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(data); await w.close();
@@ -416,12 +504,11 @@ async function saveAll(outDir) {
     let placed = "not_found";
     if (r.level === "fine") { placed = "اتسابت (تاريخها سليم)"; }
     else if (r.use && r.date) {
-      const isJpg = /\.jpe?g$/i.test(name);
-      const blob = isJpg ? await withExif(r.t.file, r.date.t) : null;
+      const blob = await withDate(r.t.file, r.date.t);
       if (blob) { await writeFile(fixed, name, blob); placed = "fixed"; nF++; }
-      else { await writeFile(miss, name, r.t.file); placed = "not_found (مش JPG، التاريخ في التقرير)"; nM++; }
+      else { await writeFile(miss, name, r.t.file); placed = "not_found (نوع ملف مش مدعوم، التاريخ في التقرير)"; nM++; }
     } else {
-      const keep = /\.jpe?g$/i.test(name) ? await withExif(r.t.file, r.t.file.lastModified) : null;   // keep its current day so it returns to the same place
+      const keep = await withDate(r.t.file, r.t.cur || r.t.file.lastModified);   // keep its current date so it returns to the same place
       await writeFile(miss, name, keep || r.t.file); nM++;
     }
     const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
