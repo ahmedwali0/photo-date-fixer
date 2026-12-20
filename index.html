@@ -44,6 +44,13 @@
   <h1>مصلّح تواريخ الصور</h1>
   <p class="sub">بيقارن الصور اللي تاريخها غلط بالباك أب بالشكل، وياخد التاريخ الأصلي ويكتبه جوه نسخة جديدة من الصورة. الصور الأصلية مبتتلمسش، وكل حاجة بتحصل على جهازك من غير إنترنت.</p>
 
+  <div class="card" id="quick" style="border-color:var(--acc)">
+    <h2 style="font-size:17px;margin:0 0 6px">الطريقة السريعة</h2>
+    <p class="note" style="margin:0 0 10px">اختار فولدر <bdi dir="ltr">F:\TeraBoxDownload</bdi> مرة واحدة واضغط "سماح". البرنامج هياخد الصور الغلط من فولدر <bdi dir="ltr">24-June-fix</bdi> اللي جواه، ويقارنها بباقي الباك أب، ويحفظ النتيجة في فولدر <bdi dir="ltr">fixed-photos</bdi> جواه، كل ده لوحده.</p>
+    <button id="oneShot" class="primary">اختار الفولدر وابدأ</button>
+    <div class="picked" id="quickInfo"></div>
+  </div>
+
   <div class="card step">
     <div class="num">1</div>
     <div>
@@ -128,7 +135,7 @@ let targets = [], sources = [], results = [], filter = "all";
 // ---------- folder reading ----------
 async function walk(dir, prefix, out) {
   for await (const [name, h] of dir.entries()) {
-    if (h.kind === "directory") await walk(h, prefix + name + "/", out);
+    if (h.kind === "directory") { if (name !== "fixed-photos") await walk(h, prefix + name + "/", out); }
     else if (IMG_EXT.test(name)) { const f = await h.getFile(); out.push({ file: f, path: prefix + name }); }
     else if (DATES_FILE.test(name)) await loadDates(await h.getFile());
   }
@@ -529,6 +536,27 @@ $("save").onclick = async () => {
     const r = await saveAll(d);
     $("saveInfo").textContent = `✓ اتحفظ في ${d.name}: ${r.fixed} صورة في fixed و${r.notFound} في not_found، والتقرير في report.csv`;
   } catch (e) { if (e.name !== "AbortError") { setStatus("حصلت مشكلة في الحفظ: " + e.message); console.error(e); } }
+};
+
+// ---------- one-shot: pick the backup folder once; targets = its "24-June-fix" subfolder; save inside it ----------
+window.__quick = { stage: "idle" };
+$("oneShot").onclick = async () => {
+  const Q = window.__quick;
+  try {
+    Q.stage = "picking";
+    const root = await showDirectoryPicker({ mode: "readwrite" });
+    Q.stage = "reading"; setStatus("بيقرا الفولدر…"); $("quickInfo").textContent = "بيقرا الفولدر…";
+    const all = await walk(root, root.name + "/", []);
+    const isT = it => /(^|\/)24-June-fix\//i.test(it.path);
+    targets = all.filter(isT); sources = all.filter(it => !isT(it));
+    $("tgtInfo").textContent = `✓ 24-June-fix: ${targets.length} ملف`; $("srcInfo").textContent += `✓ ${root.name}: ${sources.length} ملف\n`;
+    if (!targets.length) { $("quickInfo").textContent = "ملقتش فولدر 24-June-fix جوه الفولدر ده."; Q.stage = "no-targets"; return; }
+    Q.stage = "matching"; Q.counts = await runMatch();
+    Q.stage = "saving"; const out = await root.getDirectoryHandle("fixed-photos", { create: true });
+    Q.saved = await saveAll(out);
+    Q.stage = "done";
+    $("quickInfo").textContent = `✓ خلص: ${Q.saved.fixed} ملف اتصلح في fixed-photos\\fixed، و${Q.saved.notFound} في fixed-photos\\not_found`;
+  } catch (e) { Q.stage = "error"; Q.error = String(e && e.message || e); if (e.name !== "AbortError") setStatus("حصلت مشكلة: " + Q.error); }
 };
 
 // test hook
